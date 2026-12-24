@@ -112,7 +112,11 @@ func defaultBaseTransport() *http.Transport {
 	if base, ok := http.DefaultTransport.(*http.Transport); ok {
 		tr = base.Clone()
 	} else {
-		tr = &http.Transport{ForceAttemptHTTP2: true}
+		tr = &http.Transport{
+			MaxIdleConns:          100,
+			ExpectContinueTimeout: 1 * time.Second,
+			ForceAttemptHTTP2:     true,
+		}
 	}
 	tr.DialContext = (&net.Dialer{
 		Timeout:   defaultDialTimeout,
@@ -126,9 +130,11 @@ func defaultBaseTransport() *http.Transport {
 
 // NewTransport creates an adaptive Transport and starts watching macOS
 // SystemConfiguration for proxy, route (TUN), and DNS changes.
+//
+// It is safe to assign the returned *Transport to http.DefaultTransport: the
+// initial baseline transport settings are snapshotted during NewTransport.
 func NewTransport(opts ...Option) (*Transport, error) {
 	t := &Transport{
-		newBase:     defaultBaseTransport,
 		readProxy:   ReadSystemProxy,
 		envOverride: true,
 		debounce:    defaultDebounce,
@@ -136,6 +142,12 @@ func NewTransport(opts ...Option) (*Transport, error) {
 	}
 	for _, opt := range opts {
 		opt(t)
+	}
+	if t.newBase == nil {
+		template := defaultBaseTransport()
+		t.newBase = func() *http.Transport {
+			return template.Clone()
+		}
 	}
 
 	t.proxyCfg = t.readProxy()
